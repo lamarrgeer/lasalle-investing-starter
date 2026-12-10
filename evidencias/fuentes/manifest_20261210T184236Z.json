@@ -1,0 +1,38 @@
+[
+  {
+    "source": "sec_company_tickers",
+    "file": "sec_company_tickers_AAPL_20261210T184236Z.json",
+    "url": "https://www.sec.gov/files/company_tickers.json",
+    "http_status": 200,
+    "downloaded_at": "2026-12-10T18:42:36.718738+00:00",
+    "sha256": "9686b6800610bd6b4543eddc010a08b78dba37ee2ea87d6533e5ab3091e3f186",
+    "bytes": 791148
+  },
+  {
+    "source": "sec_net_income",
+    "file": "sec_net_income_AAPL_20261210T184236Z.json",
+    "url": "https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/NetIncomeLoss.json",
+    "http_status": 200,
+    "downloaded_at": "2026-12-10T18:42:37.120242+00:00",
+    "sha256": "49fb066e384d5a7e9a98fc3bbe496772dce785e33c200068aeb75fd635ac3a23",
+    "bytes": 51221
+  },
+  {
+    "source": "nasdaq",
+    "file": "nasdaq_AAPL_20261210T184236Z.json",
+    "url": "https://api.nasdaq.com/api/quote/AAPL/historical?assetclass=stocks&fromdate=2026-04-01&todate=2026-10-22&limit=400",
+    "http_status": 200,
+    "downloaded_at": "2026-12-10T18:42:39.251204+00:00",
+    "sha256": "748da424c308b8f7d0196f4b7136aea457e5522aa6d2bc6b0fd22cef826c1b73",
+    "bytes": 16266
+  },
+  {
+    "source": "stooq",
+    "file": "stooq_AAPL_20261210T184236Z.csv",
+    "url": "https://stooq.com/q/d/l/?s=aapl.us&d1=20260401&d2=20261022&i=d",
+    "http_status": null,
+    "downloaded_at": "2026-12-10T18:42:39.661208+00:00",
+    "sha256": "9f25124fb111c8e96d7b96596ec2103816d052916fd7482fe00428a41772d1db",
+    "bytes": 134
+  }
+]

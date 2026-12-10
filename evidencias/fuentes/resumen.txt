@@ -1,0 +1,32 @@
+Prueba de fuentes · 20261210T184236Z · ticker AAPL
+Referencia Yahoo (snapshot): 142 sesiones de 2026-04-01 a 2026-10-22
+
+=== sec_company_tickers
+URL: https://www.sec.gov/files/company_tickers.json
+HTTP: 200 · 791148 bytes · evidencias/fuentes/sec_company_tickers_AAPL_20261210T184236Z.json
+CIK de AAPL: 0000320193
+
+=== sec_net_income
+URL: https://data.sec.gov/api/xbrl/companyconcept/CIK0000320193/us-gaap/NetIncomeLoss.json
+HTTP: 200 · 51221 bytes · evidencias/fuentes/sec_net_income_AAPL_20261210T184236Z.json
+Empresa: Apple Inc. · concepto: NetIncomeLoss · 341 datos publicados
+Histórico desde: 2007-09-29
+  periodo 2026-03-29 a 2026-06-27 · 10-Q 2026Q3 · publicado 2026-07-31 · 29,789,000,000 USD
+  periodo 2023-10-01 a 2024-09-28 · 10-K 2026FY · publicado 2026-11-03 · 93,736,000,000 USD
+  periodo 2024-09-29 a 2025-09-27 · 10-K 2026FY · publicado 2026-11-03 · 112,010,000,000 USD
+  periodo 2025-09-28 a 2026-09-26 · 10-K 2026FY · publicado 2026-11-03 · 132,175,000,000 USD
+
+=== nasdaq
+URL: https://api.nasdaq.com/api/quote/AAPL/historical?assetclass=stocks&fromdate=2026-04-01&todate=2026-10-22&limit=400
+HTTP: 200 · 16266 bytes · evidencias/fuentes/nasdaq_AAPL_20261210T184236Z.json
+Sesiones recibidas: 142 · desde 2026-04-01 hasta 2026-10-22
+Sesiones en común con el snapshot de Yahoo: 142 de 142
+Diferencia de cierre frente a Yahoo · media: 0.0000% · máxima: 0.0000% (2026-04-06: 258.86 frente a 258.8600)
+
+=== stooq
+URL: https://stooq.com/q/d/l/?s=aapl.us&d1=20260401&d2=20261022&i=d
+HTTP: None · 134 bytes · evidencias/fuentes/stooq_AAPL_20261210T184236Z.csv
+Stooq no devuelve CSV (sin clave o cuota agotada). Inicio de la respuesta:
+  [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Hostname mismatch, certificate is not valid for 'stooq.com'. (_ssl.c:1016)
+
+Manifiesto: evidencias/fuentes/manifest_20261210T184236Z.json

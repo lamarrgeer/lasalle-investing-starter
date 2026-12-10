@@ -384,3 +384,45 @@ docker compose run --rm etl --master "local[1]" /workspace/scripts/comprobar_dup
 
 - Las fechas se calculan en UTC. En bolsas de Asia-Pacífico, una sesión del lunes puede caer en domingo UTC; el control de fin de semana lo detectaría y habría que usar la zona horaria del mercado (`meta.exchangeTimezoneName`).
 - El umbral del 50 % es fijo. Una acción muy volátil o un *split* real lo pueden superar; por eso solo se identifica y no detiene el proceso.
+
+
+
+
+###### PASO 7
+## Investigación de fuentes de datos
+
+El snapshot del proyecto procede de Yahoo Finance, que no es una API oficial. He investigado fuentes alternativas que **no requieren crear una cuenta** y he hecho peticiones reales para AAPL con `scripts/probar_fuentes.py`. El script guarda la respuesta literal de cada fuente (raw) y un manifiesto con URL, hora, código HTTP y SHA-256 en `evidencias/fuentes/`, y compara los cierres con los de mi snapshot de Yahoo.
+
+```bash
+export SEC_USER_AGENT="Nombre email"   # exigido por la SEC; no se guarda en ningún fichero
+uv run python scripts/probar_fuentes.py | tee evidencias/fuentes/resumen.txt
+```
+
+### Comparación
+
+| Criterio | Yahoo Finance (actual) | SEC EDGAR | Nasdaq.com | Stooq |
+|---|---|---|---|---|
+| Enlace | query1.finance.yahoo.com | https://www.sec.gov/search-filings/edgar-application-programming-interfaces | https://www.nasdaq.com (endpoint `api.nasdaq.com/api/quote/<TICKER>/historical`) | https://stooq.com |
+| Tipo de dato | Precios diarios OHLCV | Datos financieros oficiales (XBRL de 10-K y 10-Q) e historial de publicaciones | Precios diarios OHLCV | Precios diarios OHLCV |
+| Oficial | No | Sí, organismo regulador de EE. UU. | No, endpoint interno de la web | No |
+| Autenticación | Ninguna | Sin clave; cabecera `User-Agent` con nombre y email | Ninguna; cabeceras de navegador | Clave obtenida por CAPTCHA desde 2026 |
+| Cuotas | No documentadas | 10 peticiones por segundo | No documentadas | Cuota diaria no publicada |
+| Cobertura | Global (acciones, fondos, ETF) | Solo empresas que presentan informes a la SEC | Valores cotizados en EE. UU. | Global |
+| Histórico comprobado | 142 sesiones (snapshot) | Beneficio neto de AAPL desde 2007 (341 datos) | 142 sesiones del 2026-04-01 al 2026-10-22 | No comprobado |
+| Fecha de publicación | No aplica | Sí, campo `filed` en cada dato | No aplica | No aplica |
+| Resultado de mi prueba | Fuente del snapshot | HTTP 200, CIK 0000320193 | HTTP 200, 142/142 sesiones iguales a Yahoo | Error de certificado SSL desde mi red |
+| Evidencia | `lake/raw/yahoo/` | `evidencias/fuentes/sec_*.json` | `evidencias/fuentes/nasdaq_*.json` | `evidencias/fuentes/stooq_*.csv` |
+
+### Resultados
+
+**Nasdaq.com.** Devuelve las mismas 142 sesiones que mi snapshot, con una diferencia de cierre del 0,0000 % (media y máxima). Las dos fuentes publican el cierre sin ajustar. Sirve como **fuente de contraste o de respaldo** para los precios, pero tiene el mismo problema que Yahoo: es un acceso no oficial que puede cambiar o bloquearse sin aviso.
+
+**SEC EDGAR.** He obtenido el CIK de Apple a partir del ticker (`company_tickers.json`) y su beneficio neto (`companyconcept/.../NetIncomeLoss.json`). Cada dato incluye el periodo, el tipo de informe y la **fecha de publicación**. Por ejemplo, el 10-K del ejercicio que termina el 2026-09-26 (beneficio de 132.175 millones de USD) se publicó el **2026-11-03**, después del corte de mi snapshot (2026-10-22). Este dato no podría usarse para una selección hecha el 22 de octubre: para evitar usar información del futuro, cualquier variable de la SEC debe unirse a los precios por la fecha `filed` y no por la fecha de fin del periodo. El campo `fy` indica el ejercicio del informe que contiene el dato, no el del periodo, porque un 10-K repite cifras de años anteriores.
+
+**Stooq.** La conexión falló con un error de certificado SSL ("certificate is not valid for 'stooq.com'"), así que no he podido verificar sus datos. No he desactivado la verificación SSL para forzar la descarga. Según su documentación pública, desde 2026 exige además una clave por CAPTCHA, cuando hasta entonces era de libre descarga. Es un ejemplo de por qué hay que comprobar las condiciones actuales y no fiarse de tutoriales antiguos.
+
+### Conclusión
+
+- **Precios:** mantengo Yahoo como fuente principal porque ya está integrada y cubre acciones de cualquier país, fondos y ETF. Usaría **Nasdaq.com como contraste automático**: si los cierres de ambas fuentes difieren más de un umbral, el dato se marca para revisión. Si Yahoo dejara de funcionar, podría sustituirlo para valores de EE. UU.
+- **Datos fundamentales:** para ampliar el proyecto, especialmente en RA2 con modelos de ML, usaría **SEC EDGAR**. Es oficial, gratuita, no requiere clave, tiene un límite documentado y da la fecha de publicación de cada dato, imprescindible para entrenar sin sesgo de anticipación. Su límite es que solo cubre empresas que reportan a la SEC; para acciones europeas o fondos haría falta otra fuente.
+- **Integración:** si incorporase cualquiera de estas fuentes, guardaría su respuesta en `lake/raw/<fuente>/<descarga>/` con su manifiesto, como se hace con Yahoo, y la transformación se haría en el ETL hacia clean y curated.
