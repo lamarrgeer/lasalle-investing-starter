@@ -1,6 +1,6 @@
 {
   "engine": "pyspark",
-  "generated_at": "2026-11-26T19:37:50.271393+00:00",
+  "generated_at": "2026-12-10T17:13:49.184422+00:00",
   "read": 1420,
   "rejected_null_close": 0,
   "clean": 1420,

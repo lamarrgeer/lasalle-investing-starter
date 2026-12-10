@@ -159,3 +159,130 @@ Elige un alojamiento que sirva esa API por HTTPS y conserva el artefacto despué
 - **RA1:** inspeccionar y adaptar el ETL, justificar el lake, aplicar calidad e investigar fuentes. La selección común ya está resuelta; cambiarla es opcional.
 - **RA2:** cargar el warehouse, entrenar y evaluar ML frente a la versión `v1` que hayas conservado.
 - **RA3:** añadir herramientas y agentes, evaluar frente a `v2` y conservar el contrato de la API.
+
+
+
+
+
+
+
+
+
+
+
+####### PASO 5
+## ETL con PySpark (`etl_spark.py`)
+
+El ETL se ejecuta dentro de Docker con `docker compose run --rm etl`. Lee la descarga raw más reciente, valida los datos, calcula señales por empresa y escribe las zonas clean y curated en Parquet. La API no ejecuta Spark: solo sirve el artefacto que genera después `publish.py`.
+
+El detalle de cada campo y su conversión está en [docs/diccionario.md](docs/diccionario.md).
+
+### Configuración de Spark
+
+| Opción | Valor | Motivo |
+|---|---|---|
+| `master` | `local[2]` | Spark en modo local con 2 hilos dentro del contenedor; no se necesita un clúster para 1.420 filas |
+| `spark.sql.session.timeZone` | `UTC` | Las fechas se interpretan igual en cualquier máquina, y coinciden con la conversión UTC de `read_raw` |
+| `spark.sql.shuffle.partitions` | `2` | El valor por defecto (200) crearía cientos de ficheros vacíos con un volumen tan pequeño. Por eso cada mes tiene 2 ficheros `part-0000X` |
+
+### 1. Extracción (E)
+
+```python
+manifests = sorted((ROOT / "lake/raw/yahoo").glob("*/manifest.json"))
+rows, nulls = read_raw(manifests[-1])
+```
+
+- Busca todos los manifiestos en `lake/raw/yahoo/*/` y elige el último. Las carpetas se nombran con la fecha de descarga (`20261023T182525773928Z`), así que el orden alfabético equivale al cronológico.
+- `read_raw` (en `prepare.py`) abre cada JSON indicado en el manifiesto y:
+  - recalcula el SHA-256 y se detiene si el original ha cambiado;
+  - extrae `timestamp` y `quote[0].close`;
+  - descarta los cierres nulos y los cuenta en `nulls`;
+  - devuelve una lista de filas `{ticker, date, close}`.
+- Si no existe ningún manifiesto, el ETL se detiene con "Faltan los datos raw incluidos".
+- El raw solo se lee; el ETL nunca lo modifica.
+
+### 2. Transformación (T)
+
+**a) Creación del DataFrame y tipado**
+
+```python
+prices = spark.createDataFrame(rows).withColumn("date", F.to_date("date"))
+```
+
+La fecha llega como texto `AAAA-MM-DD` y se convierte al tipo `date` de Spark.
+
+**b) Controles de calidad antes de calcular**
+
+| Control | Código | Acción |
+|---|---|---|
+| Claves duplicadas (`ticker`, `date`) | `groupBy("ticker","date").count().filter("count > 1")` | Error "Claves duplicadas" |
+| Fecha nula, cierre nulo o cierre ≤ 0 | `filter(date.isNull() \| close.isNull() \| close <= 0)` | Error "Fechas o precios inválidos" |
+
+Si algún control falla, el ETL se detiene antes de escribir nada.
+
+**c) Cálculo de señales con funciones de ventana**
+
+Se define una ventana por empresa ordenada por fecha (`Window.partitionBy("ticker").orderBy("date")`). Cada empresa se calcula por separado y siempre en orden cronológico.
+
+| Columna | Cálculo |
+|---|---|
+| `daily_return` (intermedia) | `close / lag(close, 1) − 1` |
+| `volatility_20` | `stddev_pop(daily_return)` sobre las últimas 20 filas (`rowsBetween(-19, 0)`) |
+| `return_5`, `return_20`, `return_60` | `close / lag(close, n) − 1`, con n = 5, 20 y 60 sesiones |
+| `observations` | `count(close)` del ticker |
+
+**d) Selección de la última sesión**
+
+Con una segunda ventana ordenada por fecha descendente, `row_number() = 1` se queda con la fila más reciente de cada empresa. Su fecha pasa a llamarse `snapshot_date`. Resultado: una fila por empresa.
+
+**e) Controles sobre las señales**
+
+| Control | Acción |
+|---|---|
+| `return_60` nulo u `observations < 61` | Error "Faltan al menos 61 sesiones para alguna empresa" (hacen falta 60 sesiones anteriores para calcular `return_60`) |
+| Distintas `snapshot_date` entre empresas | Error "Las fechas finales no coinciden" (todas deben compararse en el mismo corte) |
+
+### 3. Carga / escritura (L)
+
+| Salida | Formato | Partición | Contenido |
+|---|---|---|---|
+| `lake/clean/prices/` | Parquet (Snappy) | `year`, `month` | Precios diarios validados: `ticker`, `date`, `close` |
+| `lake/curated/features/` | Parquet (Snappy) | `snapshot_date` | Una fila por empresa con las señales |
+| `lake/curated/features.csv` | CSV | — | Copia pequeña de curated para `publish.py` |
+| `reports/quality.json` | JSON | — | Recuentos de la ejecución |
+
+Ambas escrituras usan `mode("overwrite")`: al repetir el ETL con el mismo snapshot, la salida se reemplaza en lugar de acumularse, así que **no aparecen duplicados**.
+
+**Comprobación de relectura:** tras escribir, Spark vuelve a leer `lake/clean/prices` y compara el número de filas con las leídas del raw. Si no coinciden, se detiene y **no** actualiza `features.csv` ni `quality.json`, de modo que `publish.py` sigue usando la última salida correcta.
+
+### Por qué se particiona así
+
+**Clean → `year` / `month`**
+- Los precios son una serie temporal: las consultas habituales filtran por periodo ("precios de septiembre"). Con esta partición Spark lee solo las carpetas necesarias (*partition pruning*).
+- La partición por día crearía ~140 carpetas con ficheros diminutos, lo que es ineficiente. La partición por año y mes da 7 carpetas en el snapshot.
+- Una nueva descarga con meses posteriores añade carpetas nuevas sin reorganizar las anteriores.
+- No se particiona por `ticker` porque con 10 empresas daría carpetas demasiado pequeñas y las consultas temporales tendrían que abrirlas todas.
+
+**Curated → `snapshot_date`**
+- Cada ejecución produce una "foto" de las señales en una fecha de corte. Particionar por esa fecha permite identificar de qué corte sale cada selección y comparar cortes en RA2.
+- La API y el publicador siempre necesitan un único corte, que se encuentra leyendo una sola carpeta.
+
+### Resultado esperado con el snapshot incluido
+
+```text
+{"engine": "pyspark", "prices": 1420, "companies": 10, "parquet_reread": 1420}
+```
+
+| Recuento (`reports/quality.json`) | Valor |
+|---|---|
+| `clean` | 1420 |
+| `companies` | 10 |
+| `snapshot_date` | 2026-10-22 |
+| `parquet_reread` | 1420 |
+
+### Limitaciones detectadas
+
+- `mode("overwrite")` sobre la carpeta completa borra los cortes anteriores de curated. Si se quiere conservar el historial de `snapshot_date`, habría que usar sobrescritura dinámica de particiones (`spark.sql.sources.partitionOverwriteMode=dynamic`) o Delta Lake.
+- El Parquet de clean se escribe antes de la comprobación de relectura. Si esa comprobación falla, clean puede quedar reescrito, aunque `features.csv`, `quality.json` y la API no cambian.
+- Solo se procesa la última descarga raw; las anteriores se conservan pero no se combinan.
+- Se usa el cierre sin ajustar (`close`), así que dividendos y *splits* pueden distorsionar los retornos.
