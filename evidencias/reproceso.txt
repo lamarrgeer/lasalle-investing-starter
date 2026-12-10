@@ -1,0 +1,15 @@
+=== Reproceso · 2026-12-10T18:02:30Z
+--- Ejecución 1 del ETL
+{"engine": "pyspark", "prices": 1420, "companies": 10, "parquet_reread": 1420, "suspicious_daily_moves": 0}
+--- Ejecución 2 del ETL (mismo snapshot)
+{"engine": "pyspark", "prices": 1420, "companies": 10, "parquet_reread": 1420, "suspicious_daily_moves": 0}
+--- ¿Raw intacto?
+SÍ (huellas idénticas)
+--- ¿Mismos recuentos?
+SÍ
+--- ¿Mismas señales?
+SÍ
+--- Duplicados en el Parquet de clean
+RESULTADO Filas: 1420 · Claves únicas: 1420 · Duplicados: 0
+--- Integridad del raw comprobada por el cargador (SHA-256)
+1420 filas válidas, 0 nulos, huellas correctas

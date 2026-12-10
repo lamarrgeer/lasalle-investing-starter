@@ -1,11 +1,16 @@
 {
   "engine": "pyspark",
-  "generated_at": "2026-12-10T17:13:49.184422+00:00",
+  "generated_at": "2026-12-10T18:03:10.728540+00:00",
   "read": 1420,
   "rejected_null_close": 0,
   "clean": 1420,
   "companies": 10,
   "snapshot_date": "2026-10-22",
+  "requested_range": [
+    "2026-04-01",
+    "2026-10-22"
+  ],
+  "suspicious_daily_moves": 0,
   "source_manifest": "lake/raw/yahoo/20261023T182525773928Z/manifest.json",
   "parquet_reread": 1420
 }

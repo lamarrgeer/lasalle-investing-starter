@@ -170,7 +170,7 @@ Elige un alojamiento que sirva esa API por HTTPS y conserva el artefacto despué
 
 
 
-####### PASO 5
+###### PASO 5
 ## ETL con PySpark (`etl_spark.py`)
 
 El ETL se ejecuta dentro de Docker con `docker compose run --rm etl`. Lee la descarga raw más reciente, valida los datos, calcula señales por empresa y escribe las zonas clean y curated en Parquet. La API no ejecuta Spark: solo sirve el artefacto que genera después `publish.py`.
@@ -286,3 +286,101 @@ Ambas escrituras usan `mode("overwrite")`: al repetir el ETL con el mismo snapsh
 - El Parquet de clean se escribe antes de la comprobación de relectura. Si esa comprobación falla, clean puede quedar reescrito, aunque `features.csv`, `quality.json` y la API no cambian.
 - Solo se procesa la última descarga raw; las anteriores se conservan pero no se combinan.
 - Se usa el cierre sin ajustar (`close`), así que dividendos y *splits* pueden distorsionar los retornos.
+
+
+
+
+
+
+
+
+
+
+###### PASO 6
+## Calidad de datos
+
+### Informe de calidad (`reports/quality.json`)
+
+Cada ejecución del ETL genera un informe con los recuentos del proceso. Con el snapshot incluido obtengo:
+
+| Campo | Valor | Significado |
+|---|---|---|
+| `read` | 1420 | Filas leídas del raw (válidas + descartadas) |
+| `rejected_null_close` | 0 | Filas descartadas por cierre nulo |
+| `clean` | 1420 | Filas válidas escritas en `lake/clean/prices` |
+| `parquet_reread` | 1420 | Filas recuperadas al releer el Parquet; debe coincidir con `clean` |
+| `companies` | 10 | Empresas con señales en curated |
+| `snapshot_date` | 2026-10-22 | Fecha de corte común a todas las empresas |
+| `requested_range` | 2026-04-01 a 2026-10-22 | Rango pedido al proveedor según el manifiesto |
+| `suspicious_daily_moves` | 0 | Movimientos diarios superiores al ±50 % (anomalías identificadas) |
+| `source_manifest` | `lake/raw/yahoo/20261023T182525773928Z/manifest.json` | Descarga raw procesada |
+
+Cuadre: `read = clean + rejected_null_close` y `clean = parquet_reread`.
+
+### Política de errores
+
+Cada control tiene una acción concreta. Hay tres tipos de acción: **rechazar** una fila, **identificar** una anomalía (se cuenta en el informe) o **detener** el proceso para que no se publique una salida inválida.
+
+| Control | Dónde | Acción |
+|---|---|---|
+| Huella SHA-256 del raw distinta de la del manifiesto | `prepare.read_raw` | Detener: el raw ha sido modificado |
+| Número de timestamps distinto del de cierres | `prepare.read_raw` | Detener: arrays desalineados |
+| Cierre nulo | `prepare.read_raw` | Rechazar la fila y contarla en `rejected_null_close` |
+| Cierre no finito (NaN o infinito) | `common.finite` | Detener |
+| Cierre ≤ 0 | `prepare.read_raw` y `etl_spark.py` | Detener |
+| Clave (`ticker`, `date`) duplicada | `etl_spark.py` | Detener |
+| Fecha nula | `etl_spark.py` | Detener |
+| **Sesión en sábado o domingo** (añadido) | `etl_spark.py` | Detener: indica un error de fechas o de zona horaria |
+| **Fecha fuera del rango del manifiesto** (añadido) | `etl_spark.py` | Detener: la descarga no corresponde a lo pedido |
+| **Movimiento diario > ±50 %** (añadido) | `etl_spark.py` | Identificar: se cuenta en `suspicious_daily_moves` para revisar *splits* o errores |
+| Menos de 61 sesiones o `return_60` nulo | `etl_spark.py` | Detener: cobertura insuficiente |
+| `snapshot_date` distinta entre empresas | `etl_spark.py` | Detener: las empresas no comparten el corte |
+| Recuento del Parquet releído ≠ filas leídas | `etl_spark.py` | Detener antes de actualizar `features.csv` y `quality.json` |
+| Ticker configurado sin datos en curated | `publish.py` | Detener: se conserva la última publicación correcta |
+| Score no finito o contrato inválido | `publish.py` / `common.validate_payload` | Detener: se conserva la última publicación correcta |
+
+Como `features.csv` y `quality.json` solo se escriben al final, y `publish.py` valida todo antes de sustituir el artefacto (escritura atómica con fichero temporal), un fallo nunca deja una publicación a medias.
+
+### Fallos controlados
+
+He probado los controles **sobre una copia del proyecto en `/tmp`**, nunca sobre los originales:
+
+- `scripts/fallo_controlado.py` introduce un error concreto en el raw de AAPL de la copia. Salvo en la prueba de integridad, recalcula la huella del manifiesto para que el error llegue a los controles del ETL.
+- `scripts/prueba_calidad.sh <modo>` crea la copia, guarda las huellas de las salidas y del raw original, introduce el error, ejecuta el ETL de Docker sobre la copia y vuelve a guardar las huellas.
+
+| Prueba | Error introducido | Resultado | ¿Se publicó? | Evidencia |
+|---|---|---|---|---|
+| `sha` | Precio de AAPL alterado sin actualizar el manifiesto | `El raw ha cambiado` | No, salidas sin cambios | `evidencias/calidad_sha.txt` |
+| `duplicado` | Última sesión de AAPL repetida | `Claves duplicadas.` | No | `evidencias/calidad_duplicado.txt` |
+| `fin_de_semana` | Una sesión movida a sábado | `Hay sesiones en sábado o domingo.` | No | `evidencias/calidad_fin_de_semana.txt` |
+| `pocas_sesiones` | AAPL reducida a 50 sesiones | `Faltan al menos 61 sesiones…` | No | `evidencias/calidad_pocas_sesiones.txt` |
+| `nulo` | Un cierre de AAPL a `null` | ETL correcto: `read 1420`, `rejected_null_close 1`, `clean 1419` | Sí, con la fila descartada y contada | `evidencias/calidad_nulo.txt` |
+| Publicador | Configuración con ORCL, sin datos | `Faltan datos de ORCL` | No, el artefacto conserva la misma huella | `evidencias/calidad_publicador.txt` |
+
+En todas las pruebas la huella conjunta del raw original es la misma antes y después.
+
+Para repetir una prueba:
+
+```bash
+scripts/prueba_calidad.sh duplicado   # o sha, nulo, pocas_sesiones, fin_de_semana
+```
+
+### Reproceso
+
+He ejecutado dos veces seguidas el ETL con el mismo snapshot (`evidencias/reproceso.txt`) y he comprobado que:
+
+- el raw permanece intacto (huellas SHA-256 idénticas antes y después);
+- los recuentos de `quality.json` son idénticos (sin contar `generated_at`);
+- `features.csv` es idéntico, así que el mismo dato y el mismo código dan el mismo resultado;
+- el Parquet de clean tiene 1420 filas y 1420 claves únicas, es decir, 0 duplicados, gracias a la escritura con `mode("overwrite")`.
+
+La comprobación de duplicados se ejecuta con Spark en Docker:
+
+```bash
+docker compose run --rm etl --master "local[1]" /workspace/scripts/comprobar_duplicados.py
+```
+
+### Limitaciones
+
+- Las fechas se calculan en UTC. En bolsas de Asia-Pacífico, una sesión del lunes puede caer en domingo UTC; el control de fin de semana lo detectaría y habría que usar la zona horaria del mercado (`meta.exchangeTimezoneName`).
+- El umbral del 50 % es fijo. Una acción muy volátil o un *split* real lo pueden superar; por eso solo se identifica y no detiene el proceso.

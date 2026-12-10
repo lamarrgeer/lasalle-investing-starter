@@ -1,0 +1,9 @@
+=== Prueba del publicador · 2026-12-10T18:00:42Z
+--- Huella del artefacto (antes)
+d8034c8c82b60f25c6ee5e504ad8345c99549fbbc87c2e92a5d2e1ec34f9aee0  artifacts/predictions.json
+da649355184e06aa16b5f4c02c59ec7a162d0c9300766eb10a9f8163140cf0b8  reports/selection.json
+--- Publicación con un ticker sin datos (ORCL)
+ValueError: Faltan datos de ORCL. Incorpóralos antes de publicar.
+--- Huella del artefacto (después)
+d8034c8c82b60f25c6ee5e504ad8345c99549fbbc87c2e92a5d2e1ec34f9aee0  artifacts/predictions.json
+da649355184e06aa16b5f4c02c59ec7a162d0c9300766eb10a9f8163140cf0b8  reports/selection.json

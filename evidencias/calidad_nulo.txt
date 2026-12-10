@@ -1,0 +1,39 @@
+=== Prueba de calidad: nulo · 2026-12-10T17:52:05Z
+Copia de trabajo: /tmp/lasalle_prueba_nulo
+
+--- Huella conjunta del raw ORIGINAL (antes)
+b41c2a9b982f4faece6029f75127fb1332819e9b1bd5af6aac5c8bdabcb907fe
+--- Huellas de las salidas de la copia (antes)
+80afb7ae3242a187530db32f036c343cb3a43c68fbac62cc7821afbe3202f666  lake/curated/features.csv
+ad413efb78dc02507723d3e3b3ea41409694d534f45e9adb4fd3bd3cca2e1c71  reports/quality.json
+d8034c8c82b60f25c6ee5e504ad8345c99549fbbc87c2e92a5d2e1ec34f9aee0  artifacts/predictions.json
+
+Copia modificada en modo 'nulo': /tmp/lasalle_prueba_nulo/lake/raw/yahoo/20261023T182525773928Z/AAPL.json
+
+--- ETL sobre la copia (últimas líneas)
+{"engine": "pyspark", "prices": 1419, "companies": 10, "parquet_reread": 1419, "suspicious_daily_moves": 0}
+Código de salida del ETL: 0 (0 = correcto, distinto de 0 = detenido)
+
+--- Huellas de las salidas de la copia (después)
+7d656b9ab8bf77fe6130b1374b8896decdd961df76acf124a531b74eca119244  lake/curated/features.csv
+361688596ade53651b463ca9bd0ec2b7f6dfa2b466fbd75402ba4584f2a57ae4  reports/quality.json
+d8034c8c82b60f25c6ee5e504ad8345c99549fbbc87c2e92a5d2e1ec34f9aee0  artifacts/predictions.json
+--- reports/quality.json de la copia
+{
+  "engine": "pyspark",
+  "generated_at": "2026-12-10T17:52:25.097703+00:00",
+  "read": 1420,
+  "rejected_null_close": 1,
+  "clean": 1419,
+  "companies": 10,
+  "snapshot_date": "2026-10-22",
+  "requested_range": [
+    "2026-04-01",
+    "2026-10-22"
+  ],
+  "suspicious_daily_moves": 0,
+  "source_manifest": "lake/raw/yahoo/20261023T182525773928Z/manifest.json",
+  "parquet_reread": 1419
+}
+--- Huella conjunta del raw ORIGINAL (después)
+b41c2a9b982f4faece6029f75127fb1332819e9b1bd5af6aac5c8bdabcb907fe
