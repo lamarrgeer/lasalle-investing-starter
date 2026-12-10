@@ -426,3 +426,97 @@ uv run python scripts/probar_fuentes.py | tee evidencias/fuentes/resumen.txt
 - **Precios:** mantengo Yahoo como fuente principal porque ya está integrada y cubre acciones de cualquier país, fondos y ETF. Usaría **Nasdaq.com como contraste automático**: si los cierres de ambas fuentes difieren más de un umbral, el dato se marca para revisión. Si Yahoo dejara de funcionar, podría sustituirlo para valores de EE. UU.
 - **Datos fundamentales:** para ampliar el proyecto, especialmente en RA2 con modelos de ML, usaría **SEC EDGAR**. Es oficial, gratuita, no requiere clave, tiene un límite documentado y da la fecha de publicación de cada dato, imprescindible para entrenar sin sesgo de anticipación. Su límite es que solo cubre empresas que reportan a la SEC; para acciones europeas o fondos haría falta otra fuente.
 - **Integración:** si incorporase cualquiera de estas fuentes, guardaría su respuesta en `lake/raw/<fuente>/<descarga>/` con su manifiesto, como se hace con Yahoo, y la transformación se haría en el ETL hacia clean y curated.
+
+
+
+
+
+
+
+
+###### PASO 8
+## Universo y selección (v1)
+
+### Universo configurado
+
+Mantengo el universo de la base: 10 acciones estadounidenses con datos suficientes en el snapshot (142 sesiones cada una, mínimo exigido 61). Configuración en `config.toml` con el nombre `Carla Sabata`.
+
+| Ticker | Empresa | Mercado | Moneda |
+|---|---|---|---|
+| AAPL | Apple | NASDAQ | USD |
+| MSFT | Microsoft | NASDAQ | USD |
+| NVDA | NVIDIA | NASDAQ | USD |
+| META | Meta Platforms | NASDAQ | USD |
+| GOOGL | Alphabet (clase A) | NASDAQ | USD |
+| AMZN | Amazon | NASDAQ | USD |
+| TSLA | Tesla | NASDAQ | USD |
+| NFLX | Netflix | NASDAQ | USD |
+| JPM | JPMorgan Chase | NYSE | USD |
+| V | Visa | NYSE | USD |
+
+Los precios se conservan en la moneda del proveedor (USD), sin conversión.
+
+### Regla de selección
+
+**Mantengo la selección común** de `strategy.py`, sin cambios. El enunciado no exige modificarla, y he preferido centrar el trabajo en los datos, el ETL, la calidad y la reproducción.
+
+```python
+def score(row, horizon):
+    signal = {"1W": "return_5", "1M": "return_20", "3M": "return_60"}[horizon]
+    return float(row[signal]) - 0.25 * float(row["volatility_20"])
+```
+
+Para cada horizonte, el score es el **retorno reciente** de una ventana acorde con el plazo, **penalizado por la volatilidad**:
+
+| Horizonte | Plazo | Señal usada | Score |
+|---|---|---|---|
+| 1W | 1 semana | `return_5` (5 sesiones) | `return_5 − 0,25 × volatility_20` |
+| 1M | 1 mes | `return_20` (20 sesiones) | `return_20 − 0,25 × volatility_20` |
+| 3M | 3 meses | `return_60` (60 sesiones) | `return_60 − 0,25 × volatility_20` |
+
+Es una regla de *momentum*: favorece las acciones que más han subido recientemente, pero resta una parte de su volatilidad diaria para no premiar solo las más arriesgadas.
+
+`publish.py` calcula el score de todas las acciones del universo y las ordena de mayor a menor score. Si hay empate, ordena alfabéticamente por ticker, de modo que el resultado es reproducible. Publica las tres primeras de cada horizonte y, antes de sustituir el artefacto, valida el contrato: 9 selecciones, puestos 1-3, sin tickers repetidos en un mismo horizonte.
+
+**El score solo sirve para ordenar empresas; no es una probabilidad de acierto ni un retorno esperado.**
+
+### Resultado v1
+
+Corte de datos: **2026-10-22**. Candidatos completos en `reports/selection.json`:
+
+| Puesto | 1W | 1M | 3M |
+|---|---|---|---|
+| 1 | V (0,03370) | V (0,12319) | MSFT (0,33066) |
+| 2 | TSLA (0,02784) | MSFT (0,04290) | TSLA (0,24997) |
+| 3 | AAPL (0,01556) | AAPL (0,03399) | V (0,12090) |
+| 4 | JPM (0,00077) | AMZN (−0,00100) | NVDA (0,11233) |
+| 5 | AMZN (−0,02220) | JPM (−0,00821) | META (0,10144) |
+| 6 | NVDA (−0,02762) | TSLA (−0,01455) | AMZN (0,09969) |
+| 7 | MSFT (−0,03763) | GOOGL (−0,05618) | AAPL (0,02703) |
+| 8 | GOOGL (−0,07478) | NVDA (−0,05959) | JPM (−0,02594) |
+| 9 | NFLX (−0,08191) | NFLX (−0,07046) | GOOGL (−0,04029) |
+| 10 | META (−0,12582) | META (−0,17211) | NFLX (−0,09471) |
+
+Las tres primeras filas son las 9 selecciones publicadas en `GET /api/predictions`.
+
+### Trazabilidad de la versión v1
+
+`reports/selection.json` guarda, junto a los candidatos, las huellas de lo que produjo el resultado:
+
+| Elemento | Valor |
+|---|---|
+| `snapshot_date` | 2026-10-22 |
+| `strategy_sha256` (`strategy.py`) | `f0adab01466351fcb624f1f726c5d0fac8e1e395fdd851da65d6c8beefd16098` |
+| `features_sha256` (`lake/curated/features.csv`) | `80afb7ae3242a187530db32f036c343cb3a43c68fbac62cc7821afbe3202f666` |
+
+Con el mismo raw, el mismo código y la misma configuración, el ETL y el publicador reproducen estos candidatos. El artefacto `artifacts/predictions.json` se genera siempre con `uv run python publish.py`; nunca se edita a mano.
+
+He comprobado (`evidencias/seleccion.txt`) que:
+
+- la API devuelve exactamente el contenido de `artifacts/predictions.json`;
+- dos consultas seguidas devuelven la misma respuesta y el mismo `generated_at`, porque la API sirve el artefacto ya calculado y no recalcula nada al consultarla.
+
+### Limitaciones
+
+- El snapshot termina el 2026-10-22. Para un ciclo nuevo del campeonato hay que descargar datos actualizados (`download.py`), ejecutar el ETL y volver a publicar; consultar la API no actualiza los precios.
+- La regla usa el cierre sin ajustar, así que un *split* o un dividendo grande puede alterar los retornos.

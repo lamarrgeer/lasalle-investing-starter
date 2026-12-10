@@ -1,0 +1,30 @@
+=== Selección y publicación · 2026-12-10T18:46:01Z
+--- strategy.py
+"""Regla común de partida. Cambiarla es opcional y debe documentarse."""
+
+
+def score(row, horizon):
+    # Cada plazo utiliza una ventana distinta de sesiones conocidas.
+    signal = {"1W": "return_5", "1M": "return_20", "3M": "return_60"}[horizon]
+    return float(row[signal]) - 0.25 * float(row["volatility_20"])
+
+--- Configuración
+student = "Carla Sabata"
+# Son ejemplos. Puedes sustituirlos por otras acciones con datos disponibles.
+tickers = ["AAPL", "MSFT", "NVDA", "META", "GOOGL", "AMZN", "TSLA", "JPM", "V", "NFLX"]
+
+--- Candidatos (reports/selection.json)
+snapshot_date: 2026-10-22
+universo: AAPL, MSFT, NVDA, META, GOOGL, AMZN, TSLA, JPM, V, NFLX
+strategy_sha256: f0adab01466351fcb624f1f726c5d0fac8e1e395fdd851da65d6c8beefd16098
+features_sha256: 80afb7ae3242a187530db32f036c343cb3a43c68fbac62cc7821afbe3202f666
+1W: 1. V 0.03370 | 2. TSLA 0.02784 | 3. AAPL 0.01556 | 4. JPM 0.00077 | 5. AMZN -0.02220 | 6. NVDA -0.02762 | 7. MSFT -0.03763 | 8. GOOGL -0.07478 | 9. NFLX -0.08191 | 10. META -0.12582
+1M: 1. V 0.12319 | 2. MSFT 0.04290 | 3. AAPL 0.03399 | 4. AMZN -0.00100 | 5. JPM -0.00821 | 6. TSLA -0.01455 | 7. GOOGL -0.05618 | 8. NVDA -0.05959 | 9. NFLX -0.07046 | 10. META -0.17211
+3M: 1. MSFT 0.33066 | 2. TSLA 0.24997 | 3. V 0.12090 | 4. NVDA 0.11233 | 5. META 0.10144 | 6. AMZN 0.09969 | 7. AAPL 0.02703 | 8. JPM -0.02594 | 9. GOOGL -0.04029 | 10. NFLX -0.09471
+
+--- Dos consultas seguidas a la API
+{"student":"Carla Sabata","generated_at":"2026-12-10T18:06:41.873987+00:00","predictions":[{"ticker":"V","horizon":"1W","rank":1},{"ticker":"TSLA","horizon":"1W","rank":2},{"ticker":"AAPL","horizon":"1W","rank":3},{"ticker":"V","horizon":"1M","rank":1},{"ticker":"MSFT","horizon":"1M","rank":2},{"ticker":"AAPL","horizon":"1M","rank":3},{"ticker":"MSFT","horizon":"3M","rank":1},{"ticker":"TSLA","horizon":"3M","rank":2},{"ticker":"V","horizon":"3M","rank":3}]}
+Respuestas idénticas: SÍ (mismo generated_at)
+--- ¿La API sirve el artefacto del publicador?
+SÍ
+Selecciones: 9
